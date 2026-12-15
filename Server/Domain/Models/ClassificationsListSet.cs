@@ -8,7 +8,7 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-namespace AccessService.Domain.Models;
+namespace Gaeco.Access.Domain.Models;
 
 /// <summary>
 /// Represents a collection of classification lists.

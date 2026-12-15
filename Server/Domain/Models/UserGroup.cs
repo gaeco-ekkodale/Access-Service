@@ -11,7 +11,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace AccessService.Domain.Models;
+namespace Gaeco.Access.Domain.Models;
 
 /// <summary>
 /// Represents a user group definition.
@@ -33,4 +33,21 @@ public class UserGroup
     [MaxLength(150)]
     [Column("name")]
     public string Name { get; set; }
+
+    /// <summary>
+    /// Gets or sets the full path of the group in Keycloak, e.g. <c>/Planners</c>, as the <c>groups</c>
+    /// claim of a token carries it.
+    /// </summary>
+    [Required]
+    [MaxLength(300)]
+    [Column("path")]
+    public string Path { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets since when Keycloak no longer has the group, or null while it has it. A missing group
+    /// is kept, so that its access rights are kept as orphaned and become active again if the group
+    /// returns with the same id; it is neither listed nor published.
+    /// </summary>
+    [Column("missing_since")]
+    public DateTimeOffset? MissingSince { get; set; }
 }

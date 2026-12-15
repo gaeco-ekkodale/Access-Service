@@ -9,16 +9,16 @@
 // under that license.
 
 import { useQuery } from '@tanstack/react-query'
-import { UseCasesService } from '../../../api/UseCaseService/services/UseCasesService'
+import { USE_CASES_KEY } from '../../Rights/queries'
+import { UseCasesService } from '../../../api/AccessService/services/UseCasesService'
 
 /**
- * API call to retrieve all Use Cases.
+ * API call to retrieve all Use Cases from the AccessService.
  */
 export function useUseCases() {
 	return useQuery({
-		queryKey: ['useCases'],
-		queryFn: () => UseCasesService.getApiUseCases(),
+		queryKey: [USE_CASES_KEY],
+		queryFn: () => UseCasesService.getUseCases(),
 		staleTime: 5 * 60 * 1000,
-		retry: false,
 	})
 }

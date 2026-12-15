@@ -9,6 +9,7 @@
 // under that license.
 
 import { useQuery } from '@tanstack/react-query'
+import { USER_GROUPS_KEY } from '../../Rights/queries'
 import { UserGroupsService } from '../../../api/AccessService'
 
 /**
@@ -16,9 +17,8 @@ import { UserGroupsService } from '../../../api/AccessService'
  */
 export function useUserGroups() {
 	return useQuery({
-		queryKey: ['userGroup'],
+		queryKey: [USER_GROUPS_KEY],
 		queryFn: () => UserGroupsService.getKeycloakGroups(),
 		staleTime: 5 * 60 * 1000,
-		retry: false,
 	})
 }

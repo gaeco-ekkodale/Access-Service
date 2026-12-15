@@ -1,12 +1,12 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/gaeco-ekkodale/.github/main/assets/gaeco_logo_horizontal_color.png" width="200" alt="gaeco logo">
 
-  # AccessService
+  # core-access
 
   <em>Fine-grained access rights for classifications and their properties, resolved per use case and Keycloak user group.</em>
 
   [![License](https://img.shields.io/badge/license-fair--code-blue.svg)](LICENSE.md)
-  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/Access-Service)](../../releases)
+  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/core-access)](../../releases)
 
   [gaeco-ekkodale Organization](https://github.com/gaeco-ekkodale) · [All Repos](https://github.com/orgs/gaeco-ekkodale/repositories)
 </div>
@@ -19,97 +19,63 @@ gaeco (Graphs for Architecture, Engineering, Construction, Operations) is an eve
 
 ---
 
-## What this service does
+## What it does
 
-The AccessService owns the platform's authorization model on top of the Guideline. It manages access rights via CRUD operations and answers the question "may this user group read or write this property, in this use case?".
+core-access decides which user group may read or write which property of which class, per use case.
+Admins set the rights in the **Access Rights** app of the PluginHost as a few rules on a guideline,
+a class or a property; the nearest rule wins. The server expands the rules into rights per property
+and publishes them on Kafka, so other services, such as the event router and the apps, keep them in
+their own database with the package `Gaeco.Access.Projection`. Guidelines and use cases arrive as
+projections from [Guideline-Service](https://github.com/gaeco-ekkodale/Guideline-Service) and
+[UseCase-Service](https://github.com/gaeco-ekkodale/UseCase-Service); the groups come from Keycloak.
+How rights fit into gaeco: [user guide](https://github.com/gaeco-ekkodale/gaeco/tree/main/docs/user).
 
-An access right is uniquely identified by four attributes:
+## Running it
 
-- the id of the underlying classification
-- the property id within that classification
-- the id of the use case
-- the id of the Keycloak user group
+core-access is part of the gaeco platform core and runs with it; see the
+[quickstart](https://github.com/gaeco-ekkodale/gaeco).
 
-Each combination carries one of three levels:
+## Develop locally
 
-| Level     | Meaning                              |
-| --------- | ------------------------------------ |
-| **Read**  | The user can only read the data.     |
-| **Write** | The user can read and write.         |
-| **None**  | The user cannot see the data.        |
-
-Other services — most notably the [InstanceService](https://github.com/gaeco-ekkodale/InstanceService) — evaluate these rights before creating instances, setting properties, or creating relationships.
-
-## Repository Structure
-
-- `Server/Api/`: ASP.NET Core Web API
-- `Server/Domain/`: domain models and contracts
-- `Server/Infrastructure/`: EF Core data access, MinIO and Kafka integration
-- `Server/Events/`: Kafka event contracts
-- `Server/Api.Tests/`, `Server/Infrastructure.Tests/`: unit tests
-- `Client/`: React micro-frontend, exposed via Module Federation
-- `_docker/`: Compose definition, env schemas and the App Registry package manifest
-- `_docu/`: developer and user documentation
-- `_pipeline/`: Azure DevOps CI/CD pipeline definitions
-- `build/`: NUKE build scripts
-
-## Tech Stack
-
-- **Backend**: .NET 8, ASP.NET Core, Entity Framework Core, AutoMapper, Swagger/Swashbuckle, OpenTelemetry
-- **Frontend**: React, TypeScript, Vite, Material UI, Tailwind CSS, React Query, Module Federation
-- **Infrastructure**: PostgreSQL, MinIO, Apache Kafka, Keycloak, Docker
-- **Build**: NUKE
-
-## Local Development
-
-### Prerequisites
-
-- Docker Desktop
-- .NET 8 SDK
-- Node.js 20+
-- The shared platform infrastructure (Keycloak, MinIO, Kafka) plus GuidelineService, UseCaseService, PluginHost and AppOrchestrator — see [`_docu/user/01-Installation.md`](_docu/user/01-Installation.md)
-
-### Start with Docker Compose
+Needs Docker, the .NET 10 SDK, Node.js and the local gaeco stack (Keycloak, Kafka, core-guideline,
+core-use-case, PluginHost).
 
 ```bash
 cd _docker
-docker compose -p access-service -f docker-compose.yml -f docker-compose-override.yml up -d
+cp .env.example .env
+docker compose up -d --build     # docker-compose.yml + docker-compose.override.yml
 ```
 
-Ports are driven by the `ACCESS_*_OUTERPORT` variables in the environment files; the API exposes Swagger at `/swagger`.
-
-### Run the client locally
+The server image restores the `Gaeco.*` packages with the build secret `nugetconfig`
+(`../../_docker/docker-compose-files/nuget.config`). Ports on `127.0.0.1`: API `5131`
+(Swagger at `/swagger`), client `3132`, PostgreSQL `5433`. The PluginHost shows the client from the
+labels `app.mfe.*` of `access-client`.
 
 ```bash
-cd Client
-npm ci
-npm run dev
+dotnet run --project Server/Api                    # appsettings.Development.json, http://localhost:5131
+dotnet test Gaeco.Access.sln                       # Docker needed (Testcontainers)
+cd Client && npm ci && npm run dev                 # standalone on http://localhost:3000
+cd Client && npm run lint && npm test && npm run build
 ```
 
-The client is a micro-frontend. In an integrated setup the `access-client` container publishes its micro-frontend metadata, which the AppOrchestrator discovers and binds into the PluginHost automatically.
-
-## Build and Test
-
-```bash
-./build.sh     # Linux/macOS
-.\build.ps1    # Windows
-```
-
-- Backend tests: `dotnet test` from the repository root
-- Frontend lint: `npm run lint` in `Client/`
-- Frontend build: `npm run build` in `Client/`
-
-## Integration
-
-- **Authentication**: Keycloak (OIDC/JWT). The PluginHost authenticates the user and performs a token exchange to obtain a token scoped to the `access-client` plugin. Authentication is active whenever `ASPNETCORE_ENVIRONMENT` is not `Development`.
-- **Events**: access right changes are published to Apache Kafka so that consuming services stay in sync without synchronous calls.
-- **Guideline data**: classifications and properties are read from the guideline stored in MinIO and cached locally.
+| Folder | What |
+|---|---|
+| `Server/Api`, `Server/Domain`, `Server/Infrastructure` | The server |
+| `Client` | The Access Rights micro-frontend |
+| `Packages/Contracts` | `Gaeco.Access.Contracts`: the Kafka contract ([README](Packages/Contracts/README.md)) |
+| `Packages/Projection` | `Gaeco.Access.Projection`: the topics as tables for consumers ([README](Packages/Projection/README.md)) |
+| `_docker` | Compose files, env schemas and the package manifest for the AppOrchestrator |
 
 ## Documentation
 
-- [Concepts](_docu/developer/01-Concepts.md)
-- [Patterns](_docu/developer/02-Patterns.md)
-- [Used Technologies](_docu/developer/03-Used-Technologies.md)
-- [Data Model](_docu/developer/04-Data-Model.md)
-- [Software Architecture](_docu/developer/05-Software-Architecture.md)
-- [Installation](_docu/user/01-Installation.md) · [User Manual](_docu/user/02-User-Manual.md)
+- [User guide](docs/user/): the Access Rights app, page by page. It stays in Azure DevOps and is not
+  part of the GitHub release (its screenshots show a customer's use case); there, see the
+  [gaeco user guide](https://github.com/gaeco-ekkodale/gaeco/tree/main/docs/user).
+- [Developer docs](docs/developer/): [architecture](docs/developer/01-architecture.md),
+  [interfaces](docs/developer/02-interfaces.md), [data model](docs/developer/03-data-model.md),
+  [configuration](docs/developer/04-configuration.md), [development](docs/developer/05-development.md),
+  [memory](docs/developer/06-memory.md)
+
+## License
+
+[Source Available](LICENSE.md)

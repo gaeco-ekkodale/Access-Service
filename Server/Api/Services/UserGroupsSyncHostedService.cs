@@ -8,9 +8,10 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Repositories;
+using Gaeco.Access.Api.Services.Publishing;
+using Gaeco.Access.Domain.Repositories;
 
-namespace AccessService.Api.Services;
+namespace Gaeco.Access.Api.Services;
 
 /// <summary>
 /// Background service that periodically synchronizes user groups from Keycloak.
@@ -18,19 +19,27 @@ namespace AccessService.Api.Services;
 public class UserGroupsSyncHostedService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly AccessRightsPublicationSignal _publication;
     private readonly ILogger<UserGroupsSyncHostedService> _logger;
-    private readonly TimeSpan _syncInterval = TimeSpan.FromHours(8);
+    private readonly TimeSpan _syncInterval = TimeSpan.FromHours(1);
+
+    // After a failed sync (e.g. the client is not in Keycloak yet) the wait doubles up to the maximum.
+    private readonly TimeSpan _firstRetryDelay = TimeSpan.FromSeconds(10);
+    private readonly TimeSpan _maxRetryDelay = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UserGroupsSyncHostedService"/> class.
     /// </summary>
     /// <param name="scopeFactory">The factory for creating service scopes.</param>
+    /// <param name="publication">Wakes the publication up, so changed groups go out right away.</param>
     /// <param name="logger">The logger for logging information and errors.</param>
     public UserGroupsSyncHostedService(
         IServiceScopeFactory scopeFactory,
+        AccessRightsPublicationSignal publication,
         ILogger<UserGroupsSyncHostedService> logger)
     {
         _scopeFactory = scopeFactory;
+        _publication = publication;
         _logger = logger;
     }
 
@@ -38,15 +47,14 @@ public class UserGroupsSyncHostedService : BackgroundService
     {
         _logger.LogInformation("UserGroupsSyncHostedService started. Will sync every {SyncInterval} hours", _syncInterval.TotalHours);
 
-        // Run the periodic sync loop
+        var retryDelay = _firstRetryDelay;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                // Perform the synchronization
                 await SyncUserGroupsAsync(stoppingToken);
+                retryDelay = _firstRetryDelay;
 
-                // Wait for the specified interval before the next sync
                 await Task.Delay(_syncInterval, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -56,12 +64,12 @@ public class UserGroupsSyncHostedService : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error occurred while synchronizing user groups");
+                _logger.LogError(ex, "Error occurred while synchronizing user groups; retrying in {Delay}", retryDelay);
 
-                // Wait a shorter time before retrying after an error
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+                    await Task.Delay(retryDelay, stoppingToken);
+                    retryDelay = TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, _maxRetryDelay.Ticks));
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -90,6 +98,7 @@ public class UserGroupsSyncHostedService : BackgroundService
 
             // Fetch and sync user groups from Keycloak
             var groups = await userGroupsRepository.GetKeycloakGroups();
+            _publication.Notify();
 
             _logger.LogInformation("Successfully synchronized {Count} user groups from Keycloak", groups.Count());
         }

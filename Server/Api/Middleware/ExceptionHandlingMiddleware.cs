@@ -9,8 +9,9 @@
 // under that license.
 
 using System.Net;
+using Gaeco.Access.Domain.Models;
 
-namespace AccessService.Api.Middleware;
+namespace Gaeco.Access.Api.Middleware;
 
 /// <summary>
 /// Middleware for handling exceptions globally and returning a standardized error response.
@@ -79,7 +80,12 @@ public class ExceptionHandlingMiddleware
                 break;
 
             case nameof(InvalidOperationException):
+            case nameof(AccessRuleLimitException):
                 errorResponse.StatusCode = (int)HttpStatusCode.BadRequest;
+                break;
+
+            case nameof(UseCaseDeletedException):
+                errorResponse.StatusCode = (int)HttpStatusCode.NotFound;
                 break;
 
             default:

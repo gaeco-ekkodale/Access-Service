@@ -22,18 +22,22 @@ export const TOUR_MODULE_NAME = 'Access Rights'
 export const TOUR_PANELS: TourPanel[] = [
 	{
 		title: 'Who sees what',
-		body: 'Here you decide which parts of the data model a user group may see and change, within one UseCase. Access is granted per classification and per individual property.',
+		body: 'Here you decide which parts of the data model a group may see and change, within one use case. Choose the use case at the top and a group on the left; the groups come from Keycloak.',
 	},
 	{
-		title: 'Set the context first',
-		body: 'Choose a UseCase and a user group on the left. Nothing appears until both are set, because permissions always apply to that exact pair.',
+		title: 'Rights on guidelines and classes',
+		body: 'At the start a group has No access. A right on a guideline holds for all its classes, also those that come later; a right on a class holds for every class below it, unless a lower class says otherwise; a property set differently wins over its class. The nearest rule wins.',
 	},
 	{
-		title: 'Then work through the classifications',
-		body: 'Open a classification to see its properties and set each one to Read, Write or None: Read shows the property, Write also allows editing it, None keeps it hidden from the group. The guideline selector shortens a long list.',
+		title: 'Three columns',
+		body: 'Every row shows its right in one of three columns: solid where it is set, light where it is inherited – hover it to see from where. Hover a row to choose another right; the round arrow lets it inherit again. A ring marks rights set further down.',
+	},
+	{
+		title: 'Find and set many',
+		body: 'The search finds classes and properties and keeps the path to them. Set and Changed shorten the list. Tick rows to set several at once. On the right you see the chosen class and its properties by property set; Set all gives the same right to every property of a set.',
 	},
 	{
 		title: 'Save when you are done',
-		body: 'Your edits are collected first, and the number of pending ones is shown next to “Save changes”. Choosing it writes them all at once, so a whole classification can be worked through before anything takes effect.',
+		body: 'Changes are collected first. The number on top opens what changes, from what to what, and lets you undo single ones. Save sends them; at the bottom the page then says when the rights are applied. A new group starts with No access: give it Can view everywhere or copy another group.',
 	},
 ]

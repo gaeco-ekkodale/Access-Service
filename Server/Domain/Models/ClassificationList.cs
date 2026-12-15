@@ -10,7 +10,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace AccessService.Domain.Models;
+namespace Gaeco.Access.Domain.Models;
 /// <summary>
 /// Represents a classification inside of an list.
 /// </summary>

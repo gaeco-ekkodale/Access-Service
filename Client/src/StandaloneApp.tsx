@@ -15,7 +15,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import App from './App'
 import MockHostNavigation from './components/MockHostNavigation'
 
-const test_with_auth = true // TODO: Set to true to enable authentication if your Backend is secured with Keycloak
+const test_with_auth = true // Set to false to run without Keycloak
 /**
  * StandaloneApp - Entry point for the microfrontend plugin application
  *

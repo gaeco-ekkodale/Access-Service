@@ -8,10 +8,10 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Models.Enums;
+using Gaeco.Access.Domain.Models.Enums;
 using System.ComponentModel.DataAnnotations;
 
-namespace AccessService.Api.DTOs;
+namespace Gaeco.Access.Api.DTOs;
 
 /// <summary>
 /// Represents the Data Transfer Object (DTO) for an access right.
@@ -59,4 +59,12 @@ public class AccessRightDTO
     /// </summary>
     [Required]
     public PropertyRight Right { get; set; }
+
+    /// <summary>
+    /// Gets or sets why the access right is orphaned, or null while it is active. An orphaned right
+    /// refers to a use case, classification or property the service does not know and is not published.
+    /// The rights of a deleted use case are removed in the background; the others stay until an explicit
+    /// delete of orphaned rights. Set on reads, ignored on writes.
+    /// </summary>
+    public AccessRightOrphanReason? OrphanReason { get; set; }
 }

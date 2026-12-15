@@ -1,4 +1,4 @@
-// Copyright (c) 2025 Ekkodale GmbH. All rights reserved.
+﻿// Copyright (c) 2025 Ekkodale GmbH. All rights reserved.
 //
 // This file is part of the gaeco platform system.
 //
@@ -8,12 +8,11 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Models;
-using AccessService.Domain.Repositories;
-using AccessService.Events.UserGroups;
-using AccessService.Infrastructure.Repositories;
+using Gaeco.Access.Domain.Models;
+using Gaeco.Access.Domain.Repositories;
+using Gaeco.Access.Infrastructure.Repositories;
 using Bogus;
-using FluentAssertions;
+using Shouldly;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -22,16 +21,16 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace AccessService.Infrastructure.Tests.Repositories;
+namespace Gaeco.Access.Infrastructure.Tests.Repositories;
 
 public class UserGroupsRepositoryTests : IDisposable
 {
     private static Faker<UserGroup> FakerUserGroup => new Faker<UserGroup>()
         .RuleFor(g => g.Id, f => Guid.NewGuid())
-        .RuleFor(g => g.Name, f => f.Commerce.Department());
+        .RuleFor(g => g.Name, f => f.Commerce.Department())
+        .RuleFor(g => g.Path, (f, g) => "/" + g.Name);
 
     private readonly AccessRightDbContext _context;
-    private readonly IOutboxRepository _outboxRepo;
     private readonly IConfiguration _configuration;
     private readonly HttpClient _httpClient;
     private readonly HttpMessageHandlerMock _handlerMock;
@@ -44,21 +43,19 @@ public class UserGroupsRepositoryTests : IDisposable
             .Options;
 
         _context = new AccessRightDbContext(options);
-        _outboxRepo = new OutboxRepository(_context);
 
         // Mock configuration
         _configuration = Substitute.For<IConfiguration>();
         _configuration["Keycloak:ServerUrl"].Returns("https://keycloak-server");
         _configuration["Keycloak:Realm"].Returns("test-realm");
-        _configuration["Keycloak:ClientId"].Returns("test-client");
-        _configuration["Keycloak:ClientSecret"].Returns("test-secret");
-        _configuration["Kafka:Topics:UserGroups"].Returns("user-groups-topic");
+        _configuration["KEYCLOAK_CLIENT_ID"].Returns("test-client");
+        _configuration["KEYCLOAK_CLIENT_SECRET"].Returns("test-secret");
 
         // Setup HTTP mock
         _handlerMock = new HttpMessageHandlerMock();
         _httpClient = new HttpClient(_handlerMock);
 
-        _repo = new UserGroupsRepository(_httpClient, _configuration, _context, _outboxRepo);
+        _repo = new UserGroupsRepository(_httpClient, _configuration, _context);
     }
 
     [Fact]
@@ -66,15 +63,15 @@ public class UserGroupsRepositoryTests : IDisposable
     {
         // Arrange
         var groups = FakerUserGroup.Generate(3);
-        await _context.UserGroups.AddRangeAsync(groups);
-        await _context.SaveChangesAsync();
+        await _context.UserGroups.AddRangeAsync(groups, TestContext.Current.CancellationToken);
+        await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Act
         var result = await _repo.GetAllUserGroupsAsync();
 
         // Assert
-        result.Should().HaveCount(3);
-        result.Select(g => g.Id).Should().BeEquivalentTo(groups.Select(g => g.Id));
+        result.Count().ShouldBe(3);
+        result.Select(g => g.Id).ShouldBe(groups.Select(g => g.Id), ignoreOrder: true);
     }
 
     [Fact]
@@ -82,16 +79,16 @@ public class UserGroupsRepositoryTests : IDisposable
     {
         // Arrange
         var group = FakerUserGroup.Generate();
-        await _context.UserGroups.AddAsync(group);
-        await _context.SaveChangesAsync();
+        await _context.UserGroups.AddAsync(group, TestContext.Current.CancellationToken);
+        await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Act
         var result = await _repo.GetUserGroupByIdAsync(group.Id);
 
         // Assert
-        result.Should().NotBeNull();
-        result.Id.Should().Be(group.Id);
-        result.Name.Should().Be(group.Name);
+        result.ShouldNotBeNull();
+        result.Id.ShouldBe(group.Id);
+        result.Name.ShouldBe(group.Name);
     }
 
     [Fact]
@@ -104,8 +101,9 @@ public class UserGroupsRepositoryTests : IDisposable
         var act = async () => await _repo.GetUserGroupByIdAsync(nonExistentId);
 
         // Assert
-        await act.Should().ThrowAsync<OperationCanceledException>()
-            .WithMessage($"User group with ID {nonExistentId} not found.");
+        // Shouldly reports a canceled task as "A task was canceled." and loses the message, so the
+        // exception is caught by xUnit, which rethrows the original OperationCanceledException.
+        (await Assert.ThrowsAsync<OperationCanceledException>(act)).Message.ShouldBe($"User group with ID {nonExistentId} not found.");
     }
 
     [Fact]
@@ -127,31 +125,28 @@ public class UserGroupsRepositoryTests : IDisposable
         var result = await _repo.GetKeycloakGroups();
 
         // Assert
-        result.Should().HaveCount(3);
-        result.Select(g => g.Id).Should().BeEquivalentTo(keycloakGroups.Select(g => g.Id));
+        result.Count().ShouldBe(3);
+        result.Select(g => g.Id).ShouldBe(keycloakGroups.Select(g => g.Id), ignoreOrder: true);
 
         // Verify database sync
-        var dbGroups = await _context.UserGroups.ToListAsync();
-        dbGroups.Should().HaveCount(3);
-        dbGroups.Select(g => g.Id).Should().BeEquivalentTo(keycloakGroups.Select(g => g.Id));
+        var dbGroups = await _context.UserGroups.ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        dbGroups.Count().ShouldBe(3);
+        dbGroups.Select(g => g.Id).ShouldBe(keycloakGroups.Select(g => g.Id), ignoreOrder: true);
 
-        // Verify outbox events
-        var outboxEvents = await _context.OutboxEvents.ToListAsync();
-        outboxEvents.Should().HaveCount(3); // 3 Created events
-        outboxEvents.Select(e => e.EventType).Should().AllBe("CreatedUserGroup");
+        dbGroups.Select(g => g.Path).ShouldBe(keycloakGroups.Select(g => g.Path), ignoreOrder: true);
     }
 
     [Fact]
-    public async Task GetKeycloakGroups_WhenGroupsChange_ShouldUpdateDatabaseAndCreateEvents()
+    public async Task GetKeycloakGroups_WhenGroupsChange_ShouldUpdateNameAndPath()
     {
         // Arrange - Add initial groups to the database
         var existingGroups = FakerUserGroup.Generate(2);
-        await _context.UserGroups.AddRangeAsync(existingGroups);
-        await _context.SaveChangesAsync();
+        await _context.UserGroups.AddRangeAsync(existingGroups, TestContext.Current.CancellationToken);
+        await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // One group will remain unchanged, one will be updated, and one new group will be added
         var unchangedGroup = existingGroups[0];
-        var updatedGroup = new UserGroup { Id = existingGroups[1].Id, Name = "Updated Name" };
+        var updatedGroup = new UserGroup { Id = existingGroups[1].Id, Name = "Updated Name", Path = "/Parent/Updated Name" };
         var newGroup = FakerUserGroup.Generate();
 
         var keycloakGroups = new List<UserGroup> { unchangedGroup, updatedGroup, newGroup };
@@ -169,75 +164,104 @@ public class UserGroupsRepositoryTests : IDisposable
         var result = await _repo.GetKeycloakGroups();
 
         // Assert
-        result.Should().HaveCount(3);
+        result.Count().ShouldBe(3);
 
         // Verify database sync
-        var dbGroups = await _context.UserGroups.ToListAsync();
-        dbGroups.Should().HaveCount(3);
-        dbGroups.Select(g => g.Id).Should().BeEquivalentTo(keycloakGroups.Select(g => g.Id));
+        var dbGroups = await _context.UserGroups.ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        dbGroups.Count().ShouldBe(3);
+        dbGroups.Select(g => g.Id).ShouldBe(keycloakGroups.Select(g => g.Id), ignoreOrder: true);
 
         // Verify the updated name
-        var updatedDbGroup = await _context.UserGroups.FindAsync(updatedGroup.Id);
-        updatedDbGroup.Name.Should().Be("Updated Name");
-
-        // Verify outbox events - we should have UpdatedUserGroup and CreatedUserGroup events
-        var outboxEvents = await _context.OutboxEvents.ToListAsync();
-        outboxEvents.Should().HaveCount(2);
-
-        outboxEvents.Count(e => e.EventType == "CreatedUserGroup").Should().Be(1);
-        outboxEvents.Count(e => e.EventType == "UpdatedUserGroup").Should().Be(1);
-
-        // Verify specific event details
-        outboxEvents.Where(e => e.EventType == "CreatedUserGroup")
-            .Select(e => e.AggregateId)
-            .Should().Contain(newGroup.Id.ToString());
-
-        outboxEvents.Where(e => e.EventType == "UpdatedUserGroup")
-            .Select(e => e.AggregateId)
-            .Should().Contain(updatedGroup.Id.ToString());
+        var updatedDbGroup = await _context.UserGroups.FindAsync(new object?[] { updatedGroup.Id }, TestContext.Current.CancellationToken);
+        updatedDbGroup.Name.ShouldBe("Updated Name");
+        updatedDbGroup.Path.ShouldBe("/Parent/Updated Name");
     }
 
     [Fact]
-    public async Task GetKeycloakGroups_WithRemovedGroups_ShouldUpdateDatabaseAndCreateDeletedEvent()
+    public async Task GetKeycloakGroups_WithRemovedGroups_KeepsThemAsMissingWithTheirAccessRights()
     {
         // Arrange - Add initial groups to the database
         var existingGroups = FakerUserGroup.Generate(3);
-        await _context.UserGroups.AddRangeAsync(existingGroups);
-        await _context.SaveChangesAsync();
+        var useCaseId = Guid.NewGuid();
+        _context.AccessRights.AddRange(
+            new AccessRight("kept", "p", "c", existingGroups[0].Id, useCaseId, "p", Gaeco.Access.Domain.Models.Enums.PropertyRight.Read),
+            new AccessRight("orphaned", "p", "c", existingGroups[1].Id, useCaseId, "p", Gaeco.Access.Domain.Models.Enums.PropertyRight.Read));
+        await _context.UserGroups.AddRangeAsync(existingGroups, TestContext.Current.CancellationToken);
+        await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Return only one of the groups from Keycloak, simulating that two were deleted
         var remainingGroup = existingGroups[0];
-        var keycloakGroups = new List<UserGroup> { remainingGroup };
-
-        // Mock token response
-        var tokenResponse = new { access_token = "test-token", expires_in = 300, token_type = "Bearer" };
-        _handlerMock.SetupResponse(HttpMethod.Post, "https://keycloak-server/realms/test-realm/protocol/openid-connect/token",
-            JsonSerializer.Serialize(tokenResponse), HttpStatusCode.OK);
-
-        // Mock groups response
-        _handlerMock.SetupResponse(HttpMethod.Get, "https://keycloak-server/admin/realms/test-realm/groups",
-            JsonSerializer.Serialize(keycloakGroups), HttpStatusCode.OK);
+        SetupKeycloakGroups(remainingGroup);
 
         // Act
         var result = await _repo.GetKeycloakGroups();
 
         // Assert
-        result.Should().HaveCount(1);
+        result.Count().ShouldBe(1);
 
-        // Verify database sync - should only have the remaining group
-        var dbGroups = await _context.UserGroups.ToListAsync();
-        dbGroups.Should().HaveCount(1);
-        dbGroups[0].Id.Should().Be(remainingGroup.Id);
+        // The removed groups are kept as missing and no longer listed
+        var dbGroups = await _context.UserGroups.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+        dbGroups.Where(g => g.MissingSince is null).Select(g => g.Id).ShouldBe([remainingGroup.Id]);
+        dbGroups.Where(g => g.MissingSince is not null).Select(g => g.Id).ShouldBe([existingGroups[1].Id, existingGroups[2].Id], ignoreOrder: true);
+        (await _repo.GetAllUserGroupsAsync()).Select(g => g.Id).ShouldBe([remainingGroup.Id]);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => _repo.GetUserGroupByIdAsync(existingGroups[1].Id));
 
-        // Verify outbox events - we should have DeletedUserGroup events for the two removed groups
-        var outboxEvents = await _context.OutboxEvents.ToListAsync();
-        outboxEvents.Should().HaveCount(2);
-        outboxEvents.Select(e => e.EventType).Should().AllBe("DeletedUserGroup");
+        // Their rights are kept, and the pair is published again (without them)
+        (await _context.AccessRights.Select(ar => ar.Id).ToListAsync(TestContext.Current.CancellationToken)).ShouldBe(["kept", "orphaned"], ignoreOrder: true);
+        var request = await _context.RightsPublicationRequests.SingleAsync(TestContext.Current.CancellationToken);
+        (request.UseCaseId, request.UserGroupId).ShouldBe((useCaseId, existingGroups[1].Id));
+    }
 
-        // Verify deleted groups
-        var deletedGroupIds = new[] { existingGroups[1].Id, existingGroups[2].Id };
-        outboxEvents.Select(e => e.AggregateId)
-            .Should().BeEquivalentTo(deletedGroupIds.Select(id => id.ToString()));
+    [Fact]
+    public async Task GetKeycloakGroups_WithAGroupStillMissing_RequestsNothingAgain()
+    {
+        // Arrange - a group missing since an earlier sync, with a right
+        var group = FakerUserGroup.Generate();
+        group.MissingSince = DateTimeOffset.UtcNow.AddHours(-1);
+        _context.AccessRights.Add(new AccessRight("orphaned", "p", "c", group.Id, Guid.NewGuid(), "p", Gaeco.Access.Domain.Models.Enums.PropertyRight.Read));
+        await _context.UserGroups.AddAsync(group, TestContext.Current.CancellationToken);
+        await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        SetupKeycloakGroups();
+
+        // Act
+        await _repo.GetKeycloakGroups();
+
+        // Assert
+        (await _context.UserGroups.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).MissingSince.ShouldBe(group.MissingSince);
+        (await _context.RightsPublicationRequests.AnyAsync(TestContext.Current.CancellationToken)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetKeycloakGroups_WithAMissingGroupBack_ActivatesItAndRequestsItsRights()
+    {
+        // Arrange - a missing group with a right comes back with the same id and a new name
+        var group = FakerUserGroup.Generate();
+        group.MissingSince = DateTimeOffset.UtcNow.AddHours(-1);
+        var useCaseId = Guid.NewGuid();
+        _context.AccessRights.Add(new AccessRight("back", "p", "c", group.Id, useCaseId, "p", Gaeco.Access.Domain.Models.Enums.PropertyRight.Read));
+        await _context.UserGroups.AddAsync(group, TestContext.Current.CancellationToken);
+        await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        SetupKeycloakGroups(new UserGroup { Id = group.Id, Name = "Renamed", Path = "/Renamed" });
+
+        // Act
+        await _repo.GetKeycloakGroups();
+
+        // Assert
+        var stored = await _context.UserGroups.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+        stored.MissingSince.ShouldBeNull();
+        stored.Name.ShouldBe("Renamed");
+        (await _repo.GetAllUserGroupsAsync()).Select(g => g.Id).ShouldBe([group.Id]);
+        var request = await _context.RightsPublicationRequests.SingleAsync(TestContext.Current.CancellationToken);
+        (request.UseCaseId, request.UserGroupId).ShouldBe((useCaseId, group.Id));
+    }
+
+    private void SetupKeycloakGroups(params UserGroup[] groups)
+    {
+        var tokenResponse = new { access_token = "test-token", expires_in = 300, token_type = "Bearer" };
+        _handlerMock.SetupResponse(HttpMethod.Post, "https://keycloak-server/realms/test-realm/protocol/openid-connect/token",
+            JsonSerializer.Serialize(tokenResponse), HttpStatusCode.OK);
+        _handlerMock.SetupResponse(HttpMethod.Get, "https://keycloak-server/admin/realms/test-realm/groups",
+            JsonSerializer.Serialize(groups.Select(g => new { g.Id, g.Name, g.Path })), HttpStatusCode.OK);
     }
 
     [Fact]
@@ -260,8 +284,8 @@ public class UserGroupsRepositoryTests : IDisposable
         var result = await _repo.GetKeycloakGroupsByUserId(userId);
 
         // Assert
-        result.Should().HaveCount(2);
-        result.Select(g => g.Id).Should().BeEquivalentTo(userGroups.Select(g => g.Id));
+        result.Count().ShouldBe(2);
+        result.Select(g => g.Id).ShouldBe(userGroups.Select(g => g.Id), ignoreOrder: true);
     }
 
     [Fact]
@@ -281,7 +305,7 @@ public class UserGroupsRepositoryTests : IDisposable
         var act = async () => await _repo.GetKeycloakGroups();
 
         // Assert
-        await act.Should().ThrowAsync<HttpRequestException>();
+        await Should.ThrowAsync<HttpRequestException>(act);
     }
 
     public void Dispose()

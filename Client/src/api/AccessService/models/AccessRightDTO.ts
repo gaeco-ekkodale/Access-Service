@@ -12,6 +12,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { AccessRightOrphanReason } from './AccessRightOrphanReason';
 import type { PropertyRight } from './PropertyRight';
 export type AccessRightDTO = {
     id: string;
@@ -21,5 +22,6 @@ export type AccessRightDTO = {
     useCaseId: string;
     guidlineClassificationPropertyId: string;
     right: PropertyRight;
+    orphanReason?: AccessRightOrphanReason | null;
 };
 

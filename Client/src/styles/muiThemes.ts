@@ -9,19 +9,23 @@
 // under that license.
 
 import { createTheme } from '@mui/material'
-import { colors } from '@mui/material'
+import { buttonComponents } from './buttons'
+
+/**
+ * A colour the PluginHost sets on the root for every module, so that all share one scheme; the
+ * host's own default when the module runs on its own.
+ */
+const hostColour = (name: string, fallback: string) => {
+	if (typeof document === 'undefined') return fallback
+	return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+}
 
 export const baseTheme = createTheme({
+	components: buttonComponents,
 	palette: {
-		primary: {
-			main: colors.blue['A400'],
-			light: colors.blue[300],
-		},
-		secondary: {
-			main: colors.blueGrey['A400'],
-			light: colors.red[300],
-		},
-		background: { default: '#F7F7F7' },
+		primary: { main: hostColour('--app-color-primary', '#0d0599') },
+		secondary: { main: hostColour('--app-color-secondary', '#98cdfa') },
+		background: { default: hostColour('--app-color-light', '#f5f7f9') },
 	},
 
 	typography: {

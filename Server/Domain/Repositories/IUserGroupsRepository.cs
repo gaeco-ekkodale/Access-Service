@@ -8,9 +8,9 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Models;
+using Gaeco.Access.Domain.Models;
 
-namespace AccessService.Domain.Repositories;
+namespace Gaeco.Access.Domain.Repositories;
 
 /// <summary>
 /// Interface for accessing User Groups from both Keycloak and database.

@@ -31,7 +31,11 @@ export default [
       'react-refresh': reactRefresh,
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // eslint-plugin-react-hooks 7 adds the React Compiler rules (set-state-in-effect, refs,
+      // immutability, ...) to its recommended preset. They flag existing patterns that need a
+      // refactoring of their own, so the rule set enforced before the upgrade is kept for now.
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },
@@ -42,6 +46,13 @@ export default [
         { blankLine: 'always', prev: 'expression', next: 'const' },
         { blankLine: 'always', prev: 'export', next: ['const', 'function', 'class', 'block-like'] },
       ],
+    },
+  },
+  {
+    // The progress snackbar is the same file in every gaeco client; it follows their shared style.
+    files: ['src/features/progress/**'],
+    rules: {
+      'padding-line-between-statements': 'off',
     },
   },
   {

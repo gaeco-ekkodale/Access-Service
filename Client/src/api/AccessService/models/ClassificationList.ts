@@ -16,6 +16,7 @@ export type ClassificationList = {
     id: string;
     name: string;
     code?: string | null;
+    guidelineId?: string | null;
     guidelineName?: string | null;
     propertyCount?: number;
 };

@@ -8,7 +8,7 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-namespace AccessService.Domain.Models.Enums;
+namespace Gaeco.Access.Domain.Models.Enums;
 
 /// <summary>
 /// Enum for the access rights of a property.

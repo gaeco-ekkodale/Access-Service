@@ -9,6 +9,7 @@
 // under that license.
 
 import { useCallback, useEffect, useState } from 'react'
+import { readStored, writeStored } from '../../utils/storage'
 
 export type TourStatus = 'unseen' | 'completed' | 'skipped'
 
@@ -16,26 +17,13 @@ export type TourStatus = 'unseen' | 'completed' | 'skipped'
  * Bump when the panels of a tour change substantially. Testers who already
  * dismissed the old version would otherwise never see the improved one.
  */
-export const TOUR_VERSION = 2
+export const TOUR_VERSION = 8
 
 const storageKeyFor = (tourKey: string) => `gaeco.tour.${tourKey}.v${TOUR_VERSION}`
 
-/** localStorage can be unavailable (private mode, blocked storage). */
 const readStatus = (key: string): TourStatus => {
-	try {
-		const raw = window.localStorage.getItem(key)
-		return raw === 'completed' || raw === 'skipped' ? raw : 'unseen'
-	} catch {
-		return 'unseen'
-	}
-}
-
-const writeStatus = (key: string, status: TourStatus): void => {
-	try {
-		window.localStorage.setItem(key, status)
-	} catch {
-		// Not being able to remember is acceptable; the tour stays re-openable.
-	}
+	const raw = readStored(key)
+	return raw === 'completed' || raw === 'skipped' ? raw : 'unseen'
 }
 
 /**
@@ -54,7 +42,7 @@ export const useTourState = (tourKey: string) => {
 	const persist = useCallback(
 		(next: TourStatus) => {
 			setStatus(next)
-			writeStatus(key, next)
+			writeStored(key, next)
 		},
 		[key]
 	)

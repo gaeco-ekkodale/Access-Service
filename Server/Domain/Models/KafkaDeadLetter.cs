@@ -11,7 +11,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace AccessService.Domain.Models;
+namespace Gaeco.Access.Domain.Models;
 
 /// <summary>
 /// Represents a Kafka message that failed processing after all retry attempts.

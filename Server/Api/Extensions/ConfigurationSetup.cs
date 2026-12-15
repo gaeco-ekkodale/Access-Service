@@ -8,12 +8,12 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Api.Options;
+using Gaeco.Access.Api.Options;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.Extensions.Options;
 
-namespace AccessService.Api.Extensions;
+namespace Gaeco.Access.Api.Extensions;
 
 /// <summary>
 /// Extension methods for setting up application configuration.
@@ -31,17 +31,15 @@ public static class ConfigurationSetup
         // Configure and validate the configuration sections
         services.AddOptions<KeycloakOptions>()
             .Bind(configuration.GetSection(KeycloakOptions.SectionName))
+            .Configure(options => options.UseAppClient(configuration))
             .ValidateFluently()
             .ValidateOnStart();
 
         services.AddOptions<KafkaOptions>()
             .Bind(configuration.GetSection(KafkaOptions.SectionName))
+            .Configure(options => options.UseAppClient(configuration))
             .ValidateFluently()
             .ValidateOnStart();
-
-        services.AddOptions<UseCaseGuidelineOptions>()
-            .Bind(configuration.GetSection(UseCaseGuidelineOptions.SectionName))
-            .ValidateDataAnnotations();
 
         services.AddOptions<PostgresOptions>()
             .Bind(configuration.GetSection(PostgresOptions.SectionName))

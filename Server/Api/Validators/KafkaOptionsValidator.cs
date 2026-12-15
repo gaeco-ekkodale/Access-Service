@@ -8,10 +8,11 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Api.Options;
+using Gaeco.Access.Api.Options;
+using Gaeco.Access.Infrastructure;
 using FluentValidation;
 
-namespace AccessService.Api.Validators;
+namespace Gaeco.Access.Api.Validators;
 
 /// <summary>
 /// Represents a validator for the <see cref="KafkaOptions"/>.
@@ -25,13 +26,9 @@ public class KafkaOptionsValidator : AbstractValidator<KafkaOptions>
     public KafkaOptionsValidator()
     {
         RuleFor(x => x.Address).NotEmpty().WithMessage("Kafka Address is required");
-        RuleFor(x => x.ConsumerGroup).NotEmpty().WithMessage("Kafka ConsumerGroup is required");
-        RuleFor(x => x.Topics).NotNull().WithMessage("Kafka Topics section is required").ChildRules(topics =>
-        {
-            topics.RuleFor(t => t.AccessRights).NotEmpty().WithMessage("Kafka AccessRightsTopic is required");
-            topics.RuleFor(t => t.UserGroups).NotEmpty().WithMessage("Kafka UserGroupsTopic is required");
-            topics.RuleFor(t => t.Guidelines).NotEmpty().WithMessage("Kafka GuidelinesTopic is required");
-            topics.RuleFor(t => t.UseCaseGuidelines).NotEmpty().WithMessage("Kafka UseCaseGuidelinesTopic is required");
-        });
+        // The broker accepts only logged-in apps.
+        RuleFor(x => x.ClientId).NotEmpty().WithMessage($"{AppClient.IdKey} is required");
+        RuleFor(x => x.ClientSecret).NotEmpty().WithMessage($"{AppClient.SecretKey} is required");
+        RuleFor(x => x.TokenEndpoint).NotEmpty().WithMessage("Kafka TokenEndpoint is required");
     }
 }

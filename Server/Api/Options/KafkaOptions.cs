@@ -8,13 +8,16 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using Confluent.Kafka;
 using System.ComponentModel.DataAnnotations;
+using Gaeco.Access.Infrastructure;
+using Confluent.Kafka;
 
-namespace AccessService.Api.Options;
+namespace Gaeco.Access.Api.Options;
 
 /// <summary>
-/// Provides configuration options for Kafka.
+/// Kafka configuration for the access publication and the projections. Only the broker address and the
+/// token endpoint are configurable, the login is the service's client (<see cref="AppClient"/>); topics (see <c>Gaeco.Access.Contracts.AccessTopics</c>), consumer groups and
+/// timeouts are fixed in code because they are never an environment decision.
 /// </summary>
 public class KafkaOptions
 {
@@ -33,101 +36,51 @@ public class KafkaOptions
     }
 
     /// <summary>
-    /// Gets or sets the username for Kafka authentication.
+    /// The service's Keycloak client, which it logs in to the broker with, from <see cref="AppClient.IdKey"/>
+    /// (see <see cref="UseAppClient"/>). The broker lets the service write only its own topics and use only
+    /// the consumer groups starting with this id.
     /// </summary>
-    public string? Username
+    public string? ClientId { get; set; }
+
+    /// <summary>The secret of <see cref="ClientId"/>, from <see cref="AppClient.SecretKey"/>.</summary>
+    public string? ClientSecret { get; set; }
+
+    /// <summary>The Keycloak token endpoint: <c>&lt;keycloak&gt;/realms/&lt;realm&gt;/protocol/openid-connect/token</c>.</summary>
+    public string? TokenEndpoint { get; set; }
+
+    /// <summary>
+    /// The service's id on the topics (<c>ce_source</c>) and the prefix of its transactional ids:
+    /// <see cref="ClientId"/>, or <c>core-access</c> without one.
+    /// </summary>
+    public string AppId => string.IsNullOrEmpty(ClientId) ? "core-access" : ClientId;
+
+    /// <summary>Takes <see cref="ClientId"/> and <see cref="ClientSecret"/> from the service's client.</summary>
+    public KafkaOptions UseAppClient(IConfiguration configuration)
     {
-        get; set;
+        ClientId = configuration[AppClient.IdKey];
+        ClientSecret = configuration[AppClient.SecretKey];
+        return this;
     }
 
+    /// <summary>A consumer group of the service: the client id, a dot and the name.</summary>
+    public string ConsumerGroup(string name) => $"{ClientId}.{name}";
+
     /// <summary>
-    /// Gets or sets the password for Kafka authentication.
+    /// Adds the login to the broker: an access token of the client's service account with the
+    /// scope "kafka". Without a client id nothing is added (e.g. a test broker without login).
     /// </summary>
-    public string? Password
+    public void ApplyLogin(ClientConfig config)
     {
-        get; set;
-    }
+        if (string.IsNullOrEmpty(ClientId))
+            return;
 
-    /// <summary>
-    /// Gets or sets the consumer group ID.
-    /// </summary>
-    public required string ConsumerGroup
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the auto offset reset policy.
-    /// </summary>
-    /// <remarks>
-    /// Defaults to <see cref="Confluent.Kafka.AutoOffsetReset.Earliest"/>.
-    /// </remarks>
-    public AutoOffsetReset AutoOffsetReset { get; set; } = AutoOffsetReset.Earliest;
-
-    /// <summary>
-    /// Gets or sets the session timeout in milliseconds.
-    /// </summary>
-    /// <remarks>
-    /// Defaults to 150000 ms.
-    /// </remarks>
-    public int SessionTimeoutMs { get; set; } = 150000;
-
-    /// <summary>
-    /// Gets or sets the maximum poll interval in milliseconds.
-    /// </summary>
-    /// <remarks>
-    /// Defaults to 150000 ms.
-    /// </remarks>
-    public int MaxPollIntervalMs { get; set; } = 150000;
-
-    /// <summary>
-    /// Gets or sets the Kafka topic configurations.
-    /// </summary>
-    [Required]
-    public required KafkaTopicsOptions Topics
-    {
-        get; set;
+        config.SecurityProtocol = SecurityProtocol.SaslPlaintext;
+        config.SaslMechanism = SaslMechanism.OAuthBearer;
+        config.SaslOauthbearerMethod = SaslOauthbearerMethod.Oidc;
+        config.SaslOauthbearerTokenEndpointUrl = TokenEndpoint;
+        config.SaslOauthbearerClientId = ClientId;
+        config.SaslOauthbearerClientSecret = ClientSecret;
+        config.SaslOauthbearerScope = "kafka";
     }
 }
 
-/// <summary>
-/// Provides configuration options for Kafka topic names.
-/// </summary>
-public class KafkaTopicsOptions
-{
-    /// <summary>
-    /// Gets or sets the name of the AccessRights topic.
-    /// </summary>
-    [Required]
-    public required string AccessRights
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the name of the UserGroup topic.
-    /// </summary>
-    [Required]
-    public required string UserGroups
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the name of the Guidelines topic to consume guideline upload events from.
-    /// </summary>
-    [Required]
-    public required string Guidelines
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the name of the UseCaseGuidelines topic to publish UseCase-Guideline upload events to.
-    /// </summary>
-    [Required]
-    public required string UseCaseGuidelines
-    {
-        get; set;
-    }
-}

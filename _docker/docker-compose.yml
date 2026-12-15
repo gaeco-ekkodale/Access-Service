@@ -10,69 +10,52 @@
 
 services:
   access-postgres:
-    image: postgres:14
+    image: postgres:18
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${ACCESS_POSTGRES_USER}
+      POSTGRES_USER: accessservice
       POSTGRES_PASSWORD: ${ACCESS_POSTGRES_PASSWORD}
-      POSTGRES_DB: ${ACCESS_POSTGRES_DATABASE}
-    expose:
-      - 5432
+      POSTGRES_DB: accessdb
     volumes:
       # Long "type: bind" form so `docker compose config --no-path-resolution` keeps
       # the ${VOLUME_BASE_PATH} source intact (short form gets mis-typed as a volume).
       - type: bind
         source: ${VOLUME_BASE_PATH}/access/postgres/
-        target: /var/lib/postgresql/data
+        # postgres 18 keeps its data in /var/lib/postgresql/18/docker, so the mount target is the parent.
+        target: /var/lib/postgresql
     networks:
       - internal
     healthcheck:
-      test:
-        [
-          "CMD",
-          "pg_isready",
-          "-q",
-          "-h",
-          "127.0.0.1",
-          "-d",
-          "${ACCESS_POSTGRES_DATABASE}",
-          "-U",
-          "${ACCESS_POSTGRES_USER}",
-        ]
-      interval: 10s
+      # Every check starts a process in the container: often while starting, rarely once healthy.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-d", "accessdb", "-U", "accessservice"]
+      interval: 5m
       timeout: 5s
-      retries: 50
-      start_period: 30s
+      retries: 3
+      start_period: 5m
+      start_interval: 2s
 
   access-server:
     image: ${IMAGE_BASE_PATH}/access-server:${ACCESS_SERVER_TAG}
-    expose:
-      - 80
+    restart: unless-stopped
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
+      ASPNETCORE_ENVIRONMENT: Production
       Postgres__Host: access-postgres
       Postgres__Port: 5432
-      Postgres__User: ${ACCESS_POSTGRES_USER}
+      Postgres__User: accessservice
       Postgres__Password: ${ACCESS_POSTGRES_PASSWORD}
-      Postgres__Database: ${ACCESS_POSTGRES_DATABASE}
+      Postgres__Database: accessdb
       Keycloak__ServerUrl: https://${KEYCLOAK_SERVER_HOSTNAME}
       Keycloak__Realm: ${KEYCLOAK_REALM}
-      Keycloak__ClientId: ${KEYCLOAK_CLIENT_ID}
-      Keycloak__ClientSecret: ${KEYCLOAK_CLIENT_SECRET}
+      # The client core-access; the platform host creates it with this secret (label app.client.secret).
+      KEYCLOAK_CLIENT_ID: core-access
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      # Kafka: the broker and the token endpoint. The login is the service's client
+      # (KEYCLOAK_CLIENT_ID / KEYCLOAK_CLIENT_SECRET). Topics, consumer groups and tuning are fixed
+      # in the service.
       Kafka__Address: ${KAFKA_ADDRESS}
-      Kafka__ConsumerGroup: ${KAFKA_CONSUMER_GROUP_ACCESS}
-      Kafka__AutoOffsetReset: ${KAFKA_AUTO_OFFSET_RESET}
-      Kafka__SessionTimeoutMs: ${KAFKA_SESSION_TIMEOUT_MS}
-      Kafka__MaxPollIntervalMs: ${KAFKA_MAX_POLL_INTERVAL_MS}
-      Kafka__Topics__AccessRights: ${KAFKA_TOPICS_ACCESSRIGHTS}
-      Kafka__Topics__Usergroups: ${KAFKA_TOPICS_USERGROUPS}
-      Kafka__Topics__Guidelines: ${KAFKA_TOPICS_GUIDELINES}
-      Kafka__Topics__UseCaseGuidelines: ${KAFKA_TOPICS_USECASEGUIDELINES}
-      GuidelineService__Address: https://${GUIDELINE_SERVER_HOSTNAME}
-      Minio__Address: ${MINIO_ADDRESS}
-      Minio__AccessKey: ${MINIO_ROOT_USER}
-      Minio__SecretKey: ${MINIO_ROOT_PASSWORD}
+      # Fetched inside the Docker network; the token still names the public Keycloak URL as issuer.
+      Kafka__TokenEndpoint: ${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
       OpenTelemetry__OtlpEndpoint: ${OTLP_ENDPOINT}
-      UseCaseGuideline__BucketName: ${MINIO_USECASEGUIDELINE_BUCKET}
     networks:
       - internal
       - gaeco-network
@@ -81,17 +64,20 @@ services:
       access-postgres:
         condition: service_healthy
     healthcheck:
-      test:
-        [
-          "CMD",
-          "bash",
-          "-c",
-          "exec 3<>/dev/tcp/localhost/80 && echo -e 'GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'",
-        ]
-      interval: 10s
+      # Every check starts a process in the container: often while starting, rarely once healthy.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/80 && echo -e 'GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'"]
+      interval: 5m
       timeout: 5s
-      retries: 50
+      retries: 3
+      start_period: 5m
+      start_interval: 2s
     labels:
+      # The client core-access with Kafka access and the admin role; the AppOrchestrator generates
+      # KEYCLOAK_CLIENT_SECRET as a field of the package.
+      - "app.client=core-access"
+      - "app.client.secret=${KEYCLOAK_CLIENT_SECRET}"
+      - "app.client.kafka=true"
+      - "app.client.role.admin=Darf Zugriffsrechte ändern"
       - "traefik.enable=true"
       - "traefik.docker.network=traefik-proxy"
       - "traefik.http.routers.${STACK_NAME}-server.rule=Host(`${ACCESS_SERVER_HOSTNAME}`)"
@@ -101,22 +87,19 @@ services:
 
   access-client:
     image: ${IMAGE_BASE_PATH}/access-client:${ACCESS_CLIENT_TAG}
-    expose:
-      - 80
+    restart: unless-stopped
     environment:
       VITE_ACCESS_SERVICE_API_URL: https://${ACCESS_SERVER_HOSTNAME}
-      VITE_GUIDELINE_SERVICE_API_URL: https://${GUIDELINE_SERVER_HOSTNAME}
-      VITE_USECASE_SERVICE_API_URL: https://${USECASE_SERVER_HOSTNAME}
-      VITE_KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID}
-      VITE_ADMIN_ROLE_NAME: ${ADMIN_ROLE_NAME}
+      # The client core-access (app.client below), whose roles the frontend reads from resource_access.
+      VITE_KEYCLOAK_CLIENT_ID: core-access
       VITE_MOUNT_PATH: ${MOUNT_ROUTE}
+    networks:
+      - gaeco-network
     depends_on:
       access-server:
         condition: service_healthy
-    networks:
-      - gaeco-network
     labels:
-      "app.mfe.id": "app-access"
+      "app.client": "core-access"
       "app.mfe.displayName": "Access Rights"
       "app.mfe.description": "Access Rights Application"
       "app.mfe.iconPath": "/Access.svg"

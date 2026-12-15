@@ -9,41 +9,36 @@
 // under that license.
 
 import { OpenAPI as AccessAPI } from './api/AccessService/core/OpenAPI'
-import { OpenAPI as UsecaseAPI } from './api/UseCaseService/core/OpenAPI'
 import { useAuth } from 'react-oidc-context'
 import { Route, Routes } from 'react-router-dom'
 import { useEffect } from 'react'
+import { accessToken, retryAfterRenew, setUser } from './auth/accessToken'
 import { ThemeProvider } from '@emotion/react'
 import { CssBaseline } from '@mui/material'
-import { Toaster } from 'sonner'
 import { baseTheme } from './styles/muiThemes'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import ProjectModule from './features/ProjectOverview/components/ProjectModule'
+import RightsPage from './features/Rights/RightsPage'
+import ConsumptionProgressSnackbar from './features/ConsumptionProgress/ConsumptionProgressSnackbar'
 import './index.css'
 
-// Query Client setzen
-const queryClient = new QueryClient()
+const queryClient = new QueryClient({
+	defaultOptions: { queries: { retry: retryAfterRenew }, mutations: { retry: retryAfterRenew } },
+})
 
-// API-Basis-URL setzen
 AccessAPI.BASE = import.meta.env.VITE_ACCESS_SERVICE_API_URL
-UsecaseAPI.BASE = import.meta.env.VITE_USECASE_SERVICE_API_URL
+AccessAPI.TOKEN = accessToken
 
 function App() {
 	const auth = useAuth()
-	const setTokens = (value: string | undefined) => {
-		AccessAPI.TOKEN = value
-		UsecaseAPI.TOKEN = value
-	}
+	const token = auth.user?.access_token
 
-	setTokens(auth.user?.access_token)
+	// Set during render, so the first queries of the children already find the user.
+	setUser(auth.user)
 
+	// What failed for want of a token is read again with the new one.
 	useEffect(() => {
-		if (auth.user?.access_token) {
-			setTokens(auth.user?.access_token)
-		} else {
-			setTokens(undefined)
-		}
-	}, [auth])
+		if (token) void queryClient.refetchQueries({ type: 'active', predicate: query => query.state.status === 'error' })
+	}, [token])
 
 	return (
 		<div className='h-full'>
@@ -53,9 +48,9 @@ function App() {
 					element={
 						<ThemeProvider theme={baseTheme}>
 							<CssBaseline />
-							<Toaster richColors />
 							<QueryClientProvider client={queryClient}>
-								<ProjectModule />
+								<ConsumptionProgressSnackbar />
+								<RightsPage />
 							</QueryClientProvider>
 						</ThemeProvider>
 					}

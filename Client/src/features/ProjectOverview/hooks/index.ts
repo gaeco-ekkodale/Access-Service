@@ -8,8 +8,6 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-export { useClassifications } from './useClassifications';
 export { useUseCases } from './useUseCases';
 export { useUserGroups } from './useUserGroups';
 export { useGuidelines } from './useGuidelines';
-export { useClassificationsByGuideline } from './useClassificationsByGuideline';

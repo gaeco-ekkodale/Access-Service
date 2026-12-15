@@ -8,10 +8,7 @@
 // All variables must have the VITE_ prefix.
 export const ENV_SCHEMA = {
 	VITE_ACCESS_SERVICE_API_URL: null,
-	VITE_GUIDELINE_SERVICE_API_URL: null,
-	VITE_USECASE_SERVICE_API_URL: null,
 	VITE_KEYCLOAK_CLIENT_ID: null,
-	VITE_ADMIN_ROLE_NAME: null,
 	VITE_MOUNT_PATH: null,
 } as const
 

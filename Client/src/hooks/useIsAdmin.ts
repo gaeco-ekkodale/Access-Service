@@ -13,6 +13,9 @@ import { jwtDecode } from 'jwt-decode'
 import { JwtDTO } from '../models/JwtDTO'
 import { useAuth } from 'react-oidc-context'
 
+// The client role of an admin, declared by the label app.client.role.admin.
+const ADMIN_ROLE = 'admin'
+
 const useIsAdmin = (): boolean => {
 	const auth = useAuth()
 	const [isAdmin, setIsAdmin] = useState(false)
@@ -23,7 +26,7 @@ const useIsAdmin = (): boolean => {
 			const token = jwtDecode<JwtDTO>(rawToken)
 			const clientId = import.meta.env.VITE_KEYCLOAK_CLIENT_ID
 			const roles = token?.resource_access?.[clientId]?.roles || []
-			setIsAdmin(roles.includes(import.meta.env.VITE_ADMIN_ROLE_NAME))
+			setIsAdmin(roles.includes(ADMIN_ROLE))
 		} else {
 			setIsAdmin(false)
 		}

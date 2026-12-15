@@ -8,10 +8,10 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Api.DTOs;
-using AccessService.Domain.Models;
+using Gaeco.Access.Api.DTOs;
+using Gaeco.Access.Domain.Models;
 
-namespace AccessService.Api.Services;
+namespace Gaeco.Access.Api.Services;
 
 public interface IClassificationsService
 {

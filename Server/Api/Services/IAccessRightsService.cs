@@ -8,42 +8,51 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Models;
+using Gaeco.Access.Domain.Models;
+using Gaeco.Access.Domain.Models.Enums;
 
-namespace AccessService.Api.Services;
+namespace Gaeco.Access.Api.Services;
 
+/// <summary>Changes the rules of the user groups and cleans up orphaned rights; each change wakes the publication.</summary>
 public interface IAccessRightsService
 {
     /// <summary>
-    /// Creates a new access right. The Id on the input is ignored; a new Id is generated server-side.
+    /// Sets and removes rules of a use case and user group; see <see cref="Domain.Repositories.IAccessRulesRepository.ApplyAsync"/>.
+    /// A rule set must target a guideline, class or class property the guideline projection holds; removing works on any.
     /// </summary>
-    /// <param name="accessRight">The access right to create.</param>
-    Task CreateAccessRightAsync(AccessRight accessRight);
-
-    /// <summary>
-    /// Updates an existing access right.
-    /// </summary>
-    /// <param name="accessRight">The access right to update.</param>
-    Task UpdateAccessRightAsync(AccessRight accessRight);
-
-    /// <summary>
-    /// Deletes an access right by its ID.
-    /// </summary>
-    /// <param name="id">The ID of the access right to delete.</param>
-    Task DeleteAccessRightAsync(string id);
-
-    /// <summary>
-    /// Commits the final access-right state for a specific use case and user group.
-    /// </summary>
-    /// <param name="useCaseId">The use case ID.</param>
-    /// <param name="userGroupId">The user group ID.</param>
-    /// <param name="accessRights">The final set of access rights that should remain persisted.</param>
+    /// <param name="useCaseId">The use case.</param>
+    /// <param name="userGroupId">The user group.</param>
+    /// <param name="changes">The changes, at most one per target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IReadOnlyCollection<AccessRight>> CommitAccessRightsAsync(Guid useCaseId, Guid userGroupId, IEnumerable<AccessRight> accessRights, CancellationToken cancellationToken = default);
+    /// <exception cref="ArgumentException">A rule is set on a target the projection does not hold.</exception>
+    Task<AccessRuleCommitResult> CommitRulesAsync(Guid useCaseId, Guid userGroupId, IReadOnlyCollection<AccessRuleChange> changes, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes all access rights associated with a specific use case.
+    /// Saves imported rules: with <paramref name="merge"/> over the rules there are, otherwise they replace
+    /// all rules of the use case and user group. Rules on targets the projection does not hold are skipped.
     /// </summary>
-    /// <param name="useCaseId">The ID of the use case.</param>
-    Task DeleteAccessRightsByUseCaseAsync(string useCaseId);
+    /// <param name="useCaseId">The use case.</param>
+    /// <param name="userGroupId">The user group.</param>
+    /// <param name="rules">The rules, at most one per target.</param>
+    /// <param name="merge">Whether to keep the rules not imported.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>What was saved, and how many rules were skipped.</returns>
+    Task<(AccessRuleCommitResult Result, int Skipped)> ImportRulesAsync(Guid useCaseId, Guid userGroupId, IReadOnlyCollection<(AccessRuleTarget Target, PropertyRight Right)> rules, bool merge, CancellationToken cancellationToken = default);
+
+    /// <summary>Replaces the rules with rules derived from rights per property; see <see cref="Domain.Repositories.IAccessRulesRepository.ImportRightsAsync"/>.</summary>
+    /// <param name="useCaseId">The use case.</param>
+    /// <param name="userGroupId">The user group.</param>
+    /// <param name="rights">The rights.</param>
+    /// <param name="merge">Whether the current rights count where none is given.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task<(int Rules, int Skipped)> ImportRightsAsync(Guid useCaseId, Guid userGroupId, IReadOnlyCollection<AccessRightChange> rights, bool merge, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the orphaned access rights of one use case and user group or of all.
+    /// </summary>
+    /// <param name="useCaseId">The use case, or null for all.</param>
+    /// <param name="userGroupId">The user group, or null for all.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of deleted access rights.</returns>
+    Task<int> DeleteOrphanedAccessRightsAsync(Guid? useCaseId, Guid? userGroupId, CancellationToken cancellationToken = default);
 }

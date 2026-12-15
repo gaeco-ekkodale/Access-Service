@@ -8,9 +8,9 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using Guideline.Model.Enums;
+using Gaeco.Access.Domain.Models.Enums;
 
-namespace AccessService.Api.DTOs;
+namespace Gaeco.Access.Api.DTOs;
 
 public class ClassificationDetailDTO
 {

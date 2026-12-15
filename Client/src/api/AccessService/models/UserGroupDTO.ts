@@ -15,5 +15,10 @@
 export type UserGroupDTO = {
     id: string;
     name: string;
+    /**
+     * Gets or sets the full path of the group in Keycloak, e.g. <c>/Planners/External</c>; it tells
+     * apart groups of the same name. Ignored on writes.
+     */
+    path?: string | null;
 };
 

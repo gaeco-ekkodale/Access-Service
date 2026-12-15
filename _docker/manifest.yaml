@@ -8,7 +8,7 @@
 # via any medium, is strictly prohibited except as expressly permitted
 # under that license.
 
-packageId: access-service
+packageId: core-access
 version: 1.0.0
 name: Access Service
 description: "Gaeco Access Service - Manages access rights and user groups in the Gaeco ecosystem."
@@ -16,8 +16,8 @@ dockerComposeFile: "docker-compose.yml"
 envSchemaFile: ".env.schema.yaml"
 iconFile: "Access.svg"
 readmeFile: "README.md"
-documentationUrl: "https://dev.azure.com/ekkodale/gaeco/_wiki/wikis/AccessService%20Wiki?wikiVersion=GBdev&pagePath=/developer"
-repositoryUrl: "https://dev.azure.com/ekkodale/gaeco/_git/AccessService"
+documentationUrl: "https://github.com/gaeco-ekkodale/Access-Service/tree/main/docs"
+repositoryUrl: "https://github.com/gaeco-ekkodale/Access-Service"
 isPrivate: true
 tags:
   - gaeco

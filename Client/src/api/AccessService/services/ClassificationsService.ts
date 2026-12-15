@@ -21,7 +21,7 @@ export class ClassificationsService {
     /**
      * Retrieve all classifications.
      * An Endpoint to retrieve all classifications.
-     * @returns ClassificationsListSet OK
+     * @returns ClassificationsListSet Success
      * @throws ApiError
      */
     public static getClassifications(): CancelablePromise<ClassificationsListSet> {
@@ -31,7 +31,7 @@ export class ClassificationsService {
             errors: {
                 401: `Unauthorized`,
                 404: `Not Found`,
-                500: `Internal Server Error`,
+                500: `Server Error`,
             },
         });
     }
@@ -39,7 +39,7 @@ export class ClassificationsService {
      * Retrieve properties of certain classification.
      * An Endpoint to retrieve the Properties of a specific classification.
      * @param classificationId
-     * @returns ClassificationPropertyDTO OK
+     * @returns ClassificationPropertyDTO Success
      * @throws ApiError
      */
     public static getPropertiesByClassificationId(
@@ -55,7 +55,7 @@ export class ClassificationsService {
                 400: `Bad Request`,
                 401: `Unauthorized`,
                 404: `Not Found`,
-                500: `Internal Server Error`,
+                500: `Server Error`,
             },
         });
     }

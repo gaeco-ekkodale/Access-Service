@@ -8,14 +8,14 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Api.Services;
-using AccessService.Domain.Models;
-using AccessService.Domain.Repositories;
+using Gaeco.Access.Api.Services;
+using Gaeco.Access.Domain.Models;
+using Gaeco.Access.Domain.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Reflection;
 
-namespace AccessService.Api.Tests.Services;
+namespace Gaeco.Access.Api.Tests.Services;
 
 public class UserGroupsSyncHostedServiceTests
 {
@@ -63,7 +63,7 @@ public class UserGroupsSyncHostedServiceTests
         serviceScopeFactory.CreateScope().Returns(serviceScope);
 
         // Create the service and set short interval for testing
-        var service = new UserGroupsSyncHostedService(serviceScopeFactory, logger);
+        var service = new UserGroupsSyncHostedService(serviceScopeFactory, new Gaeco.Access.Api.Services.Publishing.AccessRightsPublicationSignal(), logger);
 
         // Use reflection to override the private sync interval
         typeof(UserGroupsSyncHostedService)
@@ -75,7 +75,7 @@ public class UserGroupsSyncHostedServiceTests
 
         // Wait until the sync loop has actually run the expected number of times,
         // with a generous timeout so a slow CI agent does not cause a false failure.
-        var completed = await Task.WhenAny(reachedExpectedCalls.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        var completed = await Task.WhenAny(reachedExpectedCalls.Task, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         await service.StopAsync(CancellationToken.None);
 
@@ -122,7 +122,7 @@ public class UserGroupsSyncHostedServiceTests
         serviceScopeFactory.CreateScope().Returns(serviceScope);
 
         // Create the service and set short interval for testing
-        var service = new UserGroupsSyncHostedService(serviceScopeFactory, logger);
+        var service = new UserGroupsSyncHostedService(serviceScopeFactory, new Gaeco.Access.Api.Services.Publishing.AccessRightsPublicationSignal(), logger);
 
         // Use reflection to override the private sync interval
         typeof(UserGroupsSyncHostedService)
@@ -134,7 +134,7 @@ public class UserGroupsSyncHostedServiceTests
 
         // Wait until the sync loop has actually invoked the repository at least once,
         // with a generous timeout so a slow CI agent does not cause a false failure.
-        var completed = await Task.WhenAny(wasCalled.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        var completed = await Task.WhenAny(wasCalled.Task, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         await service.StopAsync(CancellationToken.None);
 
@@ -143,5 +143,42 @@ public class UserGroupsSyncHostedServiceTests
 
         // Verify error is logged
         logger.ReceivedWithAnyArgs().LogError(Arg.Any<Exception>(), default);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenKeycloakFailsAtStart_RetriesSoonAndSyncs()
+    {
+        var userGroupsRepository = Substitute.For<IUserGroupsRepository>();
+        var serviceProvider = Substitute.For<IServiceProvider>();
+        var serviceScope = Substitute.For<IServiceScope>();
+        var serviceScopeFactory = Substitute.For<IServiceScopeFactory>();
+        serviceProvider.GetService(typeof(IUserGroupsRepository)).Returns(userGroupsRepository);
+        serviceScope.ServiceProvider.Returns(serviceProvider);
+        serviceScopeFactory.CreateScope().Returns(serviceScope);
+
+        // The client is missing at the first call, then Keycloak answers.
+        var synced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        userGroupsRepository.GetKeycloakGroups().Returns(_ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                return Task.FromException<IEnumerable<UserGroup>>(new HttpRequestException("401 Unauthorized"));
+            }
+
+            synced.TrySetResult();
+            return Task.FromResult<IEnumerable<UserGroup>>([]);
+        });
+
+        var service = new UserGroupsSyncHostedService(serviceScopeFactory, new Gaeco.Access.Api.Services.Publishing.AccessRightsPublicationSignal(), Substitute.For<ILogger<UserGroupsSyncHostedService>>());
+        typeof(UserGroupsSyncHostedService)
+            .GetField("_firstRetryDelay", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(service, TimeSpan.FromMilliseconds(50));
+
+        await service.StartAsync(CancellationToken.None);
+        var completed = await Task.WhenAny(synced.Task, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Same(synced.Task, completed);
     }
 }

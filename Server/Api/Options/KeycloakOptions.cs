@@ -9,8 +9,9 @@
 // under that license.
 
 using System.ComponentModel.DataAnnotations;
+using Gaeco.Access.Infrastructure;
 
-namespace AccessService.Api.Options;
+namespace Gaeco.Access.Api.Options;
 
 /// <summary>
 /// Provides a class to manage connection information for keycloak.
@@ -38,14 +39,35 @@ public class KeycloakOptions
     public string RealmUrl => $"{ServerUrl}/realms/{Realm}";
 
     /// <summary>
-    /// ClientId used in the connection.
+    /// The service's client (<see cref="AppClient.IdKey"/>, see <see cref="UseAppClient"/>); its roles in the
+    /// access token's <c>resource_access</c> claim decide who is an admin.
     /// </summary>
     [Required]
     public string ClientId { get; set; }
 
     /// <summary>
-    /// ClientSecret used in the connection.
+    /// The audience an access token must name in its <c>aud</c> claim (<c>Keycloak:Audience</c>): the service's own
+    /// client. Empty: <see cref="ClientId"/>.
+    /// </summary>
+    public string? Audience
+    {
+        get => string.IsNullOrEmpty(_audience) ? ClientId : _audience;
+        set => _audience = value;
+    }
+
+    private string? _audience;
+
+    /// <summary>
+    /// The secret of <see cref="ClientId"/> (<see cref="AppClient.SecretKey"/>), for the Keycloak admin API.
     /// </summary>
     [Required]
     public string ClientSecret { get; set; }
+
+    /// <summary>Takes <see cref="ClientId"/> and <see cref="ClientSecret"/> from the service's client.</summary>
+    public KeycloakOptions UseAppClient(IConfiguration configuration)
+    {
+        ClientId = configuration[AppClient.IdKey];
+        ClientSecret = configuration[AppClient.SecretKey];
+        return this;
+    }
 }

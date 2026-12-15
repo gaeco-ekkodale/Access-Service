@@ -1,9 +1,13 @@
-# Access Service
+# Access Rights
 
-The Access Service is responsible for managing access rights and user groups in the Gaeco ecosystem. It provides an API for creating, updating, and deleting access rights, as well as managing user group memberships.
+Decides which classes and properties of a guideline a group may see and change, per use case.
+Every module reads the rights from the events Access publishes.
 
-## Docker Setup
+- **access-server**: the API, reached through Traefik at `ACCESS_SERVER_HOSTNAME`.
+- **access-client**: the App *Access Rights* in the menu, mounted at `MOUNT_ROUTE`.
+- **access-postgres**: PostgreSQL for rules, groups, the publishing state and the Kafka read positions.
 
-The main Docker files in this folder describe the containerized AccessService stack.
+Needs at least one published guideline, one use case and the groups from Keycloak. Only users with
+the role `admin` of the client `core-access` may change rights; everyone else sees them read-only.
 
-For local development with the AccessService server and client running from your IDE, use the focused dependency stack documented in [dev/README.md](dev/README.md).
+User guide and developer docs: `docs/` in the repository.

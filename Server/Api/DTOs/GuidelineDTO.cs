@@ -8,7 +8,7 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-namespace AccessService.Api.DTOs;
+namespace Gaeco.Access.Api.DTOs;
 
 public class GuidelineDTO
 {

@@ -10,7 +10,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace AccessService.Infrastructure.Models;
+namespace Gaeco.Access.Infrastructure.Models;
 
 /// <summary>
 /// Represents the response from a token request.

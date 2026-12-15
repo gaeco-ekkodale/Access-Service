@@ -8,17 +8,16 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Models;
-using AccessService.Domain.Repositories;
-using AccessService.Events.UserGroups;
-using AccessService.Infrastructure.Models;
+using Gaeco.Access.Domain.Models;
+using Gaeco.Access.Domain.Repositories;
+using Gaeco.Access.Infrastructure.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Serilog;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 
-namespace AccessService.Infrastructure.Repositories;
+namespace Gaeco.Access.Infrastructure.Repositories;
 
 /// <summary>
 /// Repository for managing user groups by interacting with Keycloak and a local database.
@@ -27,25 +26,19 @@ public class UserGroupsRepository : IUserGroupsRepository
 {
     private readonly HttpClient _httpClient;
     private readonly AccessRightDbContext _dbContext;
-    private readonly IOutboxRepository _outboxRepository;
     private readonly IConfiguration _configuration;
-    private readonly string _usergroupsTopic;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UserGroupsRepository"/> class.
     /// </summary>
     /// <param name="httpClient">The HTTP client for making API requests to Keycloak.</param>
-    /// <param name="configuration">The application configuration for Keycloak and Kafka settings.</param>
+    /// <param name="configuration">The application configuration for Keycloak settings.</param>
     /// <param name="dbContext">The database context for user group data.</param>
-    /// <param name="outboxRepository">The repository for handling outbox messages.</param>
-    /// <exception cref="ArgumentNullException">Thrown if the Kafka topic for user groups is not configured.</exception>
-    public UserGroupsRepository(HttpClient httpClient, IConfiguration configuration, AccessRightDbContext dbContext, IOutboxRepository outboxRepository)
+    public UserGroupsRepository(HttpClient httpClient, IConfiguration configuration, AccessRightDbContext dbContext)
     {
         _httpClient = httpClient;
         _dbContext = dbContext;
         _configuration = configuration;
-        _outboxRepository = outboxRepository;
-        _usergroupsTopic = configuration["Kafka:Topics:UserGroups"] ?? throw new ArgumentNullException("Kafka:Topics:UserGroups");
     }
 
     /// <summary>
@@ -99,7 +92,7 @@ public class UserGroupsRepository : IUserGroupsRepository
     /// <returns>A list of all user groups stored in the database.</returns>
     public async Task<IEnumerable<UserGroup>> GetAllUserGroupsAsync()
     {
-        return await _dbContext.UserGroups.ToListAsync();
+        return await _dbContext.UserGroups.Where(g => g.MissingSince == null).ToListAsync();
     }
 
     /// <summary>
@@ -109,7 +102,7 @@ public class UserGroupsRepository : IUserGroupsRepository
     /// <returns>The user group with the specified ID.</returns>
     public async Task<UserGroup> GetUserGroupByIdAsync(Guid id)
     {
-        var userGroup = await _dbContext.UserGroups.FirstOrDefaultAsync(g => g.Id == id);
+        var userGroup = await _dbContext.UserGroups.FirstOrDefaultAsync(g => g.Id == id && g.MissingSince == null);
         if (userGroup == null)
         {
             throw new OperationCanceledException($"User group with ID {id} not found.");
@@ -118,67 +111,55 @@ public class UserGroupsRepository : IUserGroupsRepository
     }
 
     /// <summary>
-    /// Synchronizes the groups from Keycloak with the database.
+    /// Synchronizes the groups from Keycloak with the database. A group Keycloak no longer has is marked
+    /// missing (<see cref="UserGroup.MissingSince"/>) instead of deleted: its access rights are kept as
+    /// orphaned and become active again if the group returns with the same id. Both request the
+    /// publication of the group's rights; the groups themselves are published from this table by the
+    /// access rights publication.
     /// </summary>
     /// <param name="keycloakGroups">The groups retrieved from Keycloak.</param>
     private async Task SyncGroupsWithDatabase(IEnumerable<UserGroup> keycloakGroups)
     {
-        // Create a HashSet of IDs from Keycloak groups for quick lookup
-        var keycloakGroupIds = new HashSet<Guid>(keycloakGroups.Select(g => g.Id));
+        var current = keycloakGroups.ToList();
+        var currentIds = current.Select(g => g.Id).ToHashSet();
+        var existingGroups = await _dbContext.UserGroups.ToDictionaryAsync(g => g.Id);
+        var changedIds = new List<Guid>();
 
-        // Get all existing groups in the database
-        var existingGroups = await _dbContext.UserGroups.ToListAsync();
-        var existingGroupIds = new HashSet<Guid>(existingGroups.Select(g => g.Id));
-
-        // Add new groups that exist in Keycloak but not in the database
-        foreach (var group in keycloakGroups)
+        foreach (var group in current)
         {
-            if (!existingGroupIds.Contains(group.Id))
+            if (existingGroups.TryGetValue(group.Id, out var existing))
             {
-                await _dbContext.UserGroups.AddAsync(group);
-
-                // Create outbox event for new group
-                var createdEvent = new CreatedUserGroup
+                existing.Name = group.Name;
+                existing.Path = group.Path;
+                if (existing.MissingSince is not null)
                 {
-                    Id = group.Id,
-                    Name = group.Name
-                };
-                _outboxRepository.Add(createdEvent, _usergroupsTopic, group.Id.ToString());
+                    existing.MissingSince = null;
+                    changedIds.Add(existing.Id);
+                }
             }
             else
             {
-                // Update the name if it's changed
-                var existingGroup = await _dbContext.UserGroups.FindAsync(group.Id);
-                if (existingGroup != null && existingGroup.Name != group.Name)
-                {
-                    existingGroup.Name = group.Name;
-                    _dbContext.UserGroups.Update(existingGroup);
-
-                    // Create outbox event for updated group
-                    var updatedEvent = new UpdatedUserGroup
-                    {
-                        Id = existingGroup.Id,
-                        Name = existingGroup.Name
-                    };
-                    _outboxRepository.Add(updatedEvent, _usergroupsTopic, existingGroup.Id.ToString());
-                }
+                group.MissingSince = null;
+                await _dbContext.UserGroups.AddAsync(group);
             }
         }
 
-        // Remove groups that exist in the database but no longer in Keycloak
-        foreach (var existingGroup in existingGroups)
+        var now = DateTimeOffset.UtcNow;
+        foreach (var missing in existingGroups.Values.Where(g => g.MissingSince is null && !currentIds.Contains(g.Id)))
         {
-            if (!keycloakGroupIds.Contains(existingGroup.Id))
-            {
-                _dbContext.UserGroups.Remove(existingGroup);
+            missing.MissingSince = now;
+            changedIds.Add(missing.Id);
+        }
 
-                // Create outbox event for deleted group
-                var deletedEvent = new DeletedUserGroup
-                {
-                    Id = existingGroup.Id
-                };
-                _outboxRepository.Add(deletedEvent, _usergroupsTopic, existingGroup.Id.ToString());
-            }
+        if (changedIds.Count > 0)
+        {
+            var pairs = await _dbContext.AccessRights
+                .Where(ar => changedIds.Contains(ar.UserGroupId))
+                .Select(ar => new { ar.UseCaseId, ar.UserGroupId })
+                .Distinct()
+                .ToListAsync();
+            foreach (var pair in pairs)
+                _dbContext.RightsPublicationRequests.Add(new RightsPublicationRequest(pair.UseCaseId, pair.UserGroupId));
         }
 
         await _dbContext.SaveChangesAsync();
@@ -194,8 +175,8 @@ public class UserGroupsRepository : IUserGroupsRepository
         var clientCredentials = new Dictionary<string, string>
         {
             ["grant_type"] = "client_credentials",
-            ["client_id"] = _configuration["Keycloak:ClientId"],
-            ["client_secret"] = _configuration["Keycloak:ClientSecret"]
+            ["client_id"] = AppClient.Id(_configuration),
+            ["client_secret"] = AppClient.Secret(_configuration)
         };
 
         var tokenResponse = await _httpClient.PostAsync(tokenEndpoint, new FormUrlEncodedContent(clientCredentials));
@@ -239,4 +220,5 @@ public class UserGroupsRepository : IUserGroupsRepository
         var userGroups = await userGroupsResponse.Content.ReadFromJsonAsync<IEnumerable<UserGroup>>();
         return userGroups;
     }
+
 }

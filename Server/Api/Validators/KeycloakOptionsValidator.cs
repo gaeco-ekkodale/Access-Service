@@ -8,10 +8,11 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Api.Options;
+using Gaeco.Access.Api.Options;
+using Gaeco.Access.Infrastructure;
 using FluentValidation;
 
-namespace AccessService.Api.Validators;
+namespace Gaeco.Access.Api.Validators;
 
 /// <summary>
 /// Represents a validator for the <see cref="KeycloakOptions"/>.
@@ -26,7 +27,7 @@ public class KeycloakOptionsValidator : AbstractValidator<KeycloakOptions>
     {
         RuleFor(x => x.ServerUrl).NotEmpty().WithMessage("Keycloak Host is required");
         RuleFor(x => x.Realm).NotEmpty().WithMessage("Keycloak Authority is required");
-        RuleFor(x => x.ClientId).NotEmpty().WithMessage("Keycloak Client-ID is required");
-        RuleFor(x => x.ClientSecret).NotEmpty().WithMessage("Keycloak ClientSecret is required");
+        RuleFor(x => x.ClientId).NotEmpty().WithMessage($"{AppClient.IdKey} is required");
+        RuleFor(x => x.ClientSecret).NotEmpty().WithMessage($"{AppClient.SecretKey} is required");
     }
 }

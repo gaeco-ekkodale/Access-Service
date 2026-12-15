@@ -9,13 +9,14 @@
 // under that license.
 
 import { useQuery } from '@tanstack/react-query'
+import { GUIDELINES_KEY } from '../../Rights/queries'
 import { GuidelinesService } from '../../../api/AccessService'
 
+/** The guidelines of the projection; the progress snackbar refetches them once one has arrived. */
 export function useGuidelines() {
 	return useQuery({
-		queryKey: ['guidelines'],
+		queryKey: [GUIDELINES_KEY],
 		queryFn: () => GuidelinesService.getGuidelines(),
 		staleTime: 5 * 60 * 1000,
-		retry: false,
 	})
 }

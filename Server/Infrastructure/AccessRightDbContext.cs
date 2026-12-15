@@ -8,13 +8,17 @@
 // via any medium, is strictly prohibited except as expressly permitted
 // under that license.
 
-using AccessService.Domain.Models;
+using Gaeco.Access.Domain.Models;
+using Gaeco.Guideline.Projection;
+using Gaeco.Guideline.Projection.Entities;
+using Gaeco.UseCase.Projection;
 using Microsoft.EntityFrameworkCore;
 
-namespace AccessService.Infrastructure;
+namespace Gaeco.Access.Infrastructure;
 
 /// <summary>
-/// Represents the database context for the Access Service, managing access rights, user groups, and outbox events.
+/// Database context of the Access Service: access rights and user groups with their publication state, and the
+/// guideline and use case projections.
 /// </summary>
 public class AccessRightDbContext : DbContext
 {
@@ -27,9 +31,34 @@ public class AccessRightDbContext : DbContext
     }
 
     /// <summary>
-    /// Gets or sets the database set of <see cref="OutboxEvent"/> entities for implementing the outbox pattern.
+    /// Gets or sets the rules per use case and user group: an optional rule on a guideline and rules on
+    /// classes and properties, the nearest winning, expanded into <see cref="AccessRights"/>.
     /// </summary>
-    public DbSet<OutboxEvent> OutboxEvents
+    public DbSet<AccessRule> AccessRules
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Gets or sets what was published on the Gaeco.Access.Contracts topic, per use case, user group and classification.
+    /// </summary>
+    public DbSet<ClassificationRightsPublication> ClassificationRightsPublications
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Gets or sets the use cases and user groups whose rights changed and have to be published.
+    /// </summary>
+    public DbSet<RightsPublicationRequest> RightsPublicationRequests
+    {
+        get; set;
+    }
+
+    /// <summary>
+    /// Gets or sets the deleted or unknown use cases whose rules and access rights are removed in the background.
+    /// </summary>
+    public DbSet<UseCaseCleanup> UseCaseCleanups
     {
         get; set;
     }
@@ -43,41 +72,18 @@ public class AccessRightDbContext : DbContext
     }
 
     /// <summary>
-    /// Gets or sets the database set of <see cref="GuidelineVersion"/> entities.
+    /// Gets or sets what was published on the Gaeco.Access.Contracts user group topic, per user group.
     /// </summary>
-    public DbSet<GuidelineVersion> GuidelineVersions
+    public DbSet<UserGroupPublication> UserGroupPublications
     {
         get; set;
     }
 
     /// <summary>
-    /// Gets or sets the database set of <see cref="GuidelineClassification"/> entities.
+    /// Gets or sets the service's record of each topic it publishes to: its id and the offset of its
+    /// next message.
     /// </summary>
-    public DbSet<GuidelineClassification> GuidelineClassifications
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the database set of <see cref="GuidelinePropertySet"/> entities.
-    /// </summary>
-    public DbSet<GuidelinePropertySet> GuidelinePropertySets
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the database set of <see cref="GuidelineProperty"/> entities.
-    /// </summary>
-    public DbSet<GuidelineProperty> GuidelineProperties
-    {
-        get; set;
-    }
-
-    /// <summary>
-    /// Gets or sets the database set of <see cref="GuidelineClassificationProperty"/> entities.
-    /// </summary>
-    public DbSet<GuidelineClassificationProperty> GuidelineClassificationProperties
+    public DbSet<TopicPosition> TopicPositions
     {
         get; set;
     }
@@ -85,6 +91,7 @@ public class AccessRightDbContext : DbContext
     /// <summary>
     /// Gets or sets the database set of <see cref="KafkaDeadLetter"/> entities for poison message tracking.
     /// </summary>
+    /// <remarks>Currently unused: the guideline projection retries failing events instead of dead-lettering them.</remarks>
     public DbSet<KafkaDeadLetter> KafkaDeadLetters
     {
         get; set;
@@ -106,69 +113,41 @@ public class AccessRightDbContext : DbContext
     {
         modelBuilder.Entity<AccessRight>().HasKey(x => x.Id);
         modelBuilder.Entity<AccessRight>().ToTable("accessright");
+        // The projection hooks request the publication by classification and by use case; commits,
+        // reads and the publication go by use case and user group, the reads and changes of one
+        // class also by classification.
+        modelBuilder.Entity<AccessRight>().HasIndex(x => x.GuidelineClassificationId);
+        modelBuilder.Entity<AccessRight>().HasIndex(x => new { x.UseCaseId, x.UserGroupId, x.GuidelineClassificationId })
+            .HasDatabaseName("IX_accessright_usecase_usergroup_classification");
 
-        modelBuilder.Entity<OutboxEvent>().HasKey(x => x.Id);
-        modelBuilder.Entity<OutboxEvent>()
-            .Property(p => p.Payload)
-            .HasColumnType("text")
-            .IsRequired(false);
+        // One rule per target; the projection hook looks the rules up by guideline.
+        modelBuilder.Entity<AccessRule>()
+            .HasKey(x => new { x.UseCaseId, x.UserGroupId, x.GuidelineId, x.ClassificationIdentifier, x.PropertyIdentifier });
+        modelBuilder.Entity<AccessRule>().HasIndex(x => x.GuidelineId);
+
+        modelBuilder.Entity<ClassificationRightsPublication>()
+            .HasKey(x => new { x.UseCaseId, x.UserGroupId, x.ClassificationIdentifier });
+
+        modelBuilder.Entity<RightsPublicationRequest>().HasIndex(x => new { x.UseCaseId, x.UserGroupId });
+
+        modelBuilder.Entity<TopicPosition>().HasKey(x => x.Topic);
 
         modelBuilder.Entity<UserGroup>().HasKey(x => x.Id);
         modelBuilder.Entity<UserGroup>().ToTable("usergroup");
 
-        // GuidelineVersion
-        modelBuilder.Entity<GuidelineVersion>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.ToTable("guideline_version");
-            e.HasIndex(x => x.ServiceId).IsUnique().HasFilter("service_id IS NOT NULL");
-            e.HasIndex(x => new { x.ObjectName, x.Etag }).IsUnique();
-            e.HasIndex(x => x.ProcessedAt).IsDescending();
-            e.HasIndex(x => new { x.ObjectName, x.ProcessedAt }).IsDescending(false, true);
-            e.Property(x => x.MappingsJson).HasColumnType("text");
-            e.Property(x => x.ComplexDataJson).HasColumnType("text");
-            e.Property(x => x.DomainJson).HasColumnType("text");
-            e.HasMany(x => x.Classifications).WithOne(x => x.GuidelineVersion).HasForeignKey(x => x.GuidelineVersionId).OnDelete(DeleteBehavior.Cascade);
-            e.HasMany(x => x.PropertySets).WithOne(x => x.GuidelineVersion).HasForeignKey(x => x.GuidelineVersionId).OnDelete(DeleteBehavior.Cascade);
-            e.HasMany(x => x.Properties).WithOne(x => x.GuidelineVersion).HasForeignKey(x => x.GuidelineVersionId).OnDelete(DeleteBehavior.Cascade);
-        });
+        // The guideline* tables of Gaeco.Guideline.Projection; written only by the package.
+        modelBuilder.ApplyGuidelineProjection(tablePrefix: "guideline_");
+        // Whether a classification with its identifier in any guideline holds a property, from the index alone.
+        modelBuilder.Entity<ProjectedClassificationProperty>()
+            .HasIndex(x => new { x.ClassificationIdentifier, x.PropertyIdentifier })
+            .HasDatabaseName("IX_guideline_cp_classification_property");
+        // The property search finds the classification properties of the properties it matched.
+        modelBuilder.Entity<ProjectedClassificationProperty>()
+            .HasIndex(x => new { x.GuidelineId, x.PropertyIdentifier })
+            .HasDatabaseName("IX_guideline_cp_guideline_property");
 
-        // GuidelineClassification
-        modelBuilder.Entity<GuidelineClassification>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.ToTable("guideline_classification");
-            e.HasIndex(x => x.ClassificationId).IsUnique();
-            e.HasIndex(x => x.Identifier);
-            e.Property(x => x.RelationsJson).HasColumnType("text");
-            e.HasMany(x => x.ClassificationProperties).WithOne(x => x.GuidelineClassification).HasForeignKey(x => x.GuidelineClassificationId).OnDelete(DeleteBehavior.Cascade);
-        });
-
-        // GuidelinePropertySet
-        modelBuilder.Entity<GuidelinePropertySet>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.ToTable("guideline_property_set");
-            e.HasIndex(x => x.PropertySetId).IsUnique();
-        });
-
-        // GuidelineProperty
-        modelBuilder.Entity<GuidelineProperty>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.ToTable("guideline_property");
-            e.HasIndex(x => x.PropertyId).IsUnique();
-            e.Property(x => x.ExtraJson).HasColumnType("text");
-        });
-
-        // GuidelineClassificationProperty
-        modelBuilder.Entity<GuidelineClassificationProperty>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.ToTable("guideline_classification_property");
-            e.HasIndex(x => new { x.GuidelineClassificationId, x.ClassificationPropertyId }).IsUnique();
-            e.Property(x => x.AssignmentJson).HasColumnType("text");
-        });
+        // The usecase* tables of Gaeco.UseCase.Projection; written only by the package.
+        modelBuilder.ApplyUseCaseProjection(tablePrefix: "usecase_");
 
         // KafkaDeadLetter
         modelBuilder.Entity<KafkaDeadLetter>(e =>

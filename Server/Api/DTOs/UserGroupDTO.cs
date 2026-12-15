@@ -10,7 +10,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace AccessService.Api.DTOs;
+namespace Gaeco.Access.Api.DTOs;
 
 /// <summary>
 /// Represents the Data Transfer Object (DTO) for a user group.
