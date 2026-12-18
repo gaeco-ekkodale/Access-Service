@@ -6,7 +6,7 @@
   <em>Fine-grained access rights for classifications and their properties, resolved per use case and Keycloak user group.</em>
 
   [![License](https://img.shields.io/badge/license-fair--code-blue.svg)](LICENSE.md)
-  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/core-access)](../../releases)
+  [![Version](https://img.shields.io/github/v/release/gaeco-ekkodale/Access-Service)](../../releases)
 
   [gaeco-ekkodale Organization](https://github.com/gaeco-ekkodale) · [All Repos](https://github.com/orgs/gaeco-ekkodale/repositories)
 </div>
@@ -47,7 +47,8 @@ docker compose up -d --build     # docker-compose.yml + docker-compose.override.
 ```
 
 The server image restores the `Gaeco.*` packages with the build secret `nugetconfig`
-(`../../_docker/docker-compose-files/nuget.config`). Ports on `127.0.0.1`: API `5131`
+(`_docker/nuget.config`): copy `_docker/nuget.config.example` to
+`_docker/nuget.config` and add a GitHub token with `read:packages`. Ports on `127.0.0.1`: API `5131`
 (Swagger at `/swagger`), client `3132`, PostgreSQL `5433`. The PluginHost shows the client from the
 labels `app.mfe.*` of `access-client`.
 
@@ -68,9 +69,8 @@ cd Client && npm run lint && npm test && npm run build
 
 ## Documentation
 
-- [User guide](docs/user/): the Access Rights app, page by page. It stays in Azure DevOps and is not
-  part of the GitHub release (its screenshots show a customer's use case); there, see the
-  [gaeco user guide](https://github.com/gaeco-ekkodale/gaeco/tree/main/docs/user).
+- User guide: the Access Rights app, page by page, in `docs/user/`, which is not part of the public
+  repository; see the [gaeco user guide](https://github.com/gaeco-ekkodale/gaeco/tree/main/docs/user).
 - [Developer docs](docs/developer/): [architecture](docs/developer/01-architecture.md),
   [interfaces](docs/developer/02-interfaces.md), [data model](docs/developer/03-data-model.md),
   [configuration](docs/developer/04-configuration.md), [development](docs/developer/05-development.md),

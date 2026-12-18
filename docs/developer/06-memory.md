@@ -1,6 +1,6 @@
 # Memory
 
-- Runtime settings as `ENV` in `Server/Api/Dockerfile` and `Dockerfile_Pipe`: `DOTNET_gcServer=0`
+- Runtime settings as `ENV` in `Server/Api/Dockerfile` (the CI image sets the same): `DOTNET_gcServer=0`
   (workstation GC), `DOTNET_GCConserveMemory=5`, `DOTNET_GCHeapHardLimit=0x20000000` (512 MB),
   `MALLOC_ARENA_MAX=2`.
 - `IdleMemoryTrimmer` runs a compacting collection and `malloc_trim` once 64 MB were allocated and

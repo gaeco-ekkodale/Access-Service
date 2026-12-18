@@ -531,3 +531,6 @@ _docker/*.zip
 
 # Output of the shared build (test results, coverage)
 /output
+
+# Local copy of _docker/nuget.config.example with a GitHub token
+/_docker/nuget.config
